@@ -1,0 +1,11 @@
+[package]
+name = "cbm-rs"
+version = "0.1.0"
+edition = "2021"
+description = "Display in real time the network traffic speed"
+license = "GPL-2.0"
+
+[dependencies]
+ratatui = "0.29"
+clap = { version = "4", features = ["derive"] }
+libc = "0.2"
