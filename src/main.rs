@@ -18,6 +18,7 @@ type Tui = Terminal<CrosstermBackend<Stdout>>;
 
 fn main() -> std::process::ExitCode {
     Cli::parse();
+    install_panic_hook();
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(err) => {
@@ -41,8 +42,24 @@ fn setup_terminal() -> io::Result<Tui> {
     Terminal::new(CrosstermBackend::new(stdout))
 }
 
-/// Restore cooked mode and the primary screen. Called on every exit
-/// path so a crash never leaves the terminal broken.
+/// Restore cooked mode and the primary screen on panic, then hand off
+/// to the previous hook so the panic message still prints. Best-effort:
+/// a panic hook must not panic itself. Harmless when raw mode was never
+/// enabled or the alternate screen was already left.
+fn install_panic_hook() {
+    let prior = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = ratatui::crossterm::terminal::disable_raw_mode();
+        let _ = ratatui::crossterm::execute!(
+            std::io::stdout(),
+            ratatui::crossterm::terminal::LeaveAlternateScreen
+        );
+        prior(info);
+    }));
+}
+
+/// Restore cooked mode and the primary screen on normal and error
+/// returns. Panics are covered by the hook `main` installs first.
 fn restore_terminal(terminal: &mut Tui) -> io::Result<()> {
     ratatui::crossterm::terminal::disable_raw_mode()?;
     ratatui::crossterm::execute!(

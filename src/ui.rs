@@ -67,10 +67,12 @@ fn draw_table(f: &mut Frame, app: &App, visible: &[&Interface], area: ratatui::l
         .style(total_style),
     );
 
-    for iface in visible {
+    for (idx, iface) in visible.iter().enumerate() {
+        // No selection yet: highlight the first interface, matching
+        // the detail panel's fallback and the C default of row 1.
         let selected = match &app.selected {
             Some(name) => name == iface.name(),
-            None => false,
+            None => idx == 0,
         };
         let style = if selected {
             Style::new().add_modifier(Modifier::BOLD)
@@ -161,4 +163,67 @@ fn draw_status(f: &mut Frame, app: &App, area: ratatui::layout::Rect) {
         if app.hide_idle { "off" } else { "on" },
     );
     f.render_widget(Paragraph::new(text).style(style), area);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stats::{Sample, Statistics};
+    use ratatui::backend::TestBackend;
+    use ratatui::buffer::Buffer;
+    use std::time::Duration;
+
+    fn row_starting_with(buf: &Buffer, name: &str) -> u16 {
+        for y in 0..buf.area.height {
+            let text: String = (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect();
+            if text.starts_with(name) {
+                return y;
+            }
+        }
+        panic!("no rendered row starts with {name}");
+    }
+
+    /// With no selection the table must bold the first interface row,
+    /// matching the detail panel's fallback and the C default of
+    /// active row 1.
+    #[test]
+    fn first_interface_row_is_bold_when_nothing_selected() {
+        let mut reader = Reader::new();
+        let stats = |rx, tx| Statistics {
+            timestamp: Duration::from_secs(1),
+            rx_bytes: rx,
+            tx_bytes: tx,
+            ..Statistics::default()
+        };
+        reader.apply(&[
+            Sample {
+                name: "eth0".into(),
+                statistics: stats(100, 50),
+            },
+            Sample {
+                name: "eth1".into(),
+                statistics: stats(200, 80),
+            },
+        ]);
+
+        let app = App::new();
+        let visible: Vec<&Interface> = reader.interfaces().iter().collect();
+        assert!(app.selected.is_none());
+
+        let mut terminal = ratatui::Terminal::new(TestBackend::new(100, 24)).unwrap();
+        terminal.draw(|f| draw(f, &app, &reader, &visible)).unwrap();
+
+        let buf = terminal.backend().buffer();
+        let first = row_starting_with(buf, "eth0");
+        let second = row_starting_with(buf, "eth1");
+        assert_eq!(first + 1, second, "interface rows should be adjacent");
+        assert!(
+            buf[(0, first)].modifier.contains(Modifier::BOLD),
+            "first interface row should be bold"
+        );
+        assert!(
+            !buf[(0, second)].modifier.contains(Modifier::BOLD),
+            "unselected rows should not be bold"
+        );
+    }
 }
