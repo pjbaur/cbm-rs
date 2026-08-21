@@ -52,7 +52,8 @@ fn install_panic_hook() {
         let _ = ratatui::crossterm::terminal::disable_raw_mode();
         let _ = ratatui::crossterm::execute!(
             std::io::stdout(),
-            ratatui::crossterm::terminal::LeaveAlternateScreen
+            ratatui::crossterm::terminal::LeaveAlternateScreen,
+            ratatui::crossterm::cursor::Show
         );
         prior(info);
     }));
