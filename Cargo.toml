@@ -3,7 +3,7 @@ name = "cbm-rs"
 version = "0.1.0"
 edition = "2021"
 description = "Display in real time the network traffic speed"
-license = "GPL-2.0"
+license = "GPL-2.0-only"
 
 [dependencies]
 ratatui = "0.29"
