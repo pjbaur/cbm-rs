@@ -24,7 +24,7 @@ steps.
 * Up/Down or p/n: select an interface to show details about
 * q: quit
 * b: switch between bits per second and bytes per second
-* + and -: change the update interval by 100ms (minimum 100ms)
+* `+` and `-`: change the update interval by 100ms (minimum 100ms)
 * s: cycle sort order (name, total, receive)
 * i: toggle hiding idle interfaces — ones whose lifetime byte counters
   are zero, i.e. they have never carried traffic since boot. On a
