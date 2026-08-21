@@ -1120,7 +1120,8 @@ mod tests {
     }
 
     fn key(code: KeyCode, mods: KeyModifiers) -> KeyEvent {
-        KeyEvent { code, modifiers: mods, kind: KeyEventKind::Press, state: Default::default() }
+        use ratatui::crossterm::event::KeyEventState;
+        KeyEvent { code, modifiers: mods, kind: KeyEventKind::Press, state: KeyEventState::empty() }
     }
 
     #[test]
