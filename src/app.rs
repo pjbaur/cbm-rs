@@ -99,18 +99,15 @@ impl App {
             return;
         }
         let next = if self.selected.is_none() {
-            // First navigation: start at index 0 (positive delta) or last index (negative)
-            if delta > 0 {
-                0
-            } else {
-                visible.len() - 1
-            }
+            // No selection yet: first navigation selects the first item
+            0
         } else {
+            // Have selection: find current position, handle missing gracefully
             let current = self
                 .selected
                 .as_ref()
                 .and_then(|n| visible.iter().position(|i| i.name() == n))
-                .unwrap() as isize;
+                .map_or(0, |i| i as isize);
             (current + delta).clamp(0, visible.len() as isize - 1) as usize
         };
         self.selected = Some(visible[next].name().to_string());
@@ -250,5 +247,56 @@ mod tests {
         assert_eq!(app.selected.as_deref(), Some("eth1"));
         app.handle_key(key(KeyCode::Char('n'), KeyModifiers::NONE), &visible);
         assert_eq!(app.selected.as_deref(), Some("eth2"));
+    }
+
+    #[test]
+    fn selection_panic_when_selected_leaves_visible_list() {
+        let ifaces = vec![iface_at("eth0", 1, 1), iface_at("eth1", 1, 1)];
+        let mut app = App::new();
+        let visible = app.visible_interfaces(&ifaces);
+        // Select eth0
+        app.handle_key(key(KeyCode::Down, KeyModifiers::NONE), &visible);
+        assert_eq!(app.selected.as_deref(), Some("eth0"));
+
+        // Enable hide_idle - both interfaces have traffic, so still visible
+        app.hide_idle = true;
+        let visible2 = app.visible_interfaces(&ifaces);
+        app.handle_key(key(KeyCode::Down, KeyModifiers::NONE), &visible2);
+        assert_eq!(app.selected.as_deref(), Some("eth1"));
+
+        // Now test with an idle interface that gets filtered out
+        let ifaces2 = vec![
+            iface_at("lo", 0, 0),         // idle interface
+            iface_at("eth0", 1000, 2000), // active interface
+        ];
+        let mut app2 = App::new();
+        let visible3 = app2.visible_interfaces(&ifaces2);
+        // Select the first interface (lo)
+        app2.handle_key(key(KeyCode::Down, KeyModifiers::NONE), &visible3);
+        assert_eq!(app2.selected.as_deref(), Some("lo"));
+
+        // Enable hide_idle - lo is now filtered out
+        app2.hide_idle = true;
+        let visible4 = app2.visible_interfaces(&ifaces2);
+        // This must not panic and should select the first visible interface (eth0)
+        app2.handle_key(key(KeyCode::Down, KeyModifiers::NONE), &visible4);
+        assert_eq!(app2.selected.as_deref(), Some("eth0"));
+    }
+
+    #[test]
+    fn release_event_ignored() {
+        let mut app = App::new();
+        let ifaces = vec![iface_at("eth0", 1, 1)];
+        let visible = app.visible_interfaces(&ifaces);
+
+        // KeyEventKind::Release should return true and change nothing
+        let release_key = KeyEvent {
+            code: KeyCode::Char('q'),
+            modifiers: KeyModifiers::NONE,
+            kind: KeyEventKind::Release,
+            state: KeyEventState::empty(),
+        };
+        assert!(app.handle_key(release_key, &visible)); // returns true (continue)
+        assert!(app.selected.is_none()); // no state change
     }
 }
