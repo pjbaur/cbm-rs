@@ -3,6 +3,14 @@
 
 use std::time::Duration;
 
+pub mod linux;
+#[cfg(target_os = "macos")]
+pub mod macos;
+#[cfg(target_os = "linux")]
+use linux as platform;
+#[cfg(target_os = "macos")]
+use macos as platform;
+
 /// One snapshot of the 16 /proc/net/dev-style counters, stamped with
 /// the read time shared by all samples of one platform read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -147,6 +155,57 @@ impl Interface {
     }
 }
 
+/// Owns the interface list; one `update()` per display tick.
+pub struct Reader {
+    interfaces: Vec<Interface>,
+}
+
+impl Default for Reader {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Reader {
+    pub fn new() -> Self {
+        Self {
+            interfaces: Vec::new(),
+        }
+    }
+
+    /// Fold one platform read into the interface list: mark-stale,
+    /// find-or-append by name, update, drop what never appeared.
+    pub fn apply(&mut self, samples: &[Sample]) {
+        for iface in &mut self.interfaces {
+            iface.set_updated(false);
+        }
+        for sample in samples {
+            if let Some(iface) = self.interfaces.iter_mut().find(|i| i.name() == sample.name) {
+                iface.update(&sample.statistics);
+            } else {
+                let mut iface = Interface::new(&sample.name);
+                iface.update(&sample.statistics);
+                self.interfaces.push(iface);
+            }
+        }
+        self.interfaces.retain(|i| i.is_updated());
+    }
+
+    /// Sample the platform now and apply it.
+    pub fn update(&mut self) -> std::io::Result<()> {
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        let samples = platform::read_samples(timestamp)?;
+        self.apply(&samples);
+        Ok(())
+    }
+
+    pub fn interfaces(&self) -> &[Interface] {
+        &self.interfaces
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -233,5 +292,55 @@ mod tests {
         let mut iface = Interface::new("eth0");
         iface.update(&stats(100, 28, 1));
         assert_eq!(iface.lifetime_bytes(), 128);
+    }
+
+    const TWO_IFACE_FIXTURE: &str = "Inter-|   Receive                             |  Transmit\n\
+     face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets\n\
+     \x20 lo: 123456 789 0 0 0 0 0 0  654321 432 0 0 0 0 0 0\n\
+     \x20 eth0: 1000 10 0 0 0 0 0 0  2000 20 0 0 0 0 0 0\n";
+
+    #[test]
+    fn parse_extracts_interfaces() {
+        let ts = Duration::new(42, 7_000);
+        let out = crate::stats::linux::parse_proc_net_dev(TWO_IFACE_FIXTURE, ts);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].name, "lo");
+        assert_eq!(out[1].name, "eth0");
+        assert_eq!(out[1].statistics.rx_bytes, 1000);
+        assert_eq!(out[1].statistics.tx_bytes, 2000);
+        assert_eq!(out[1].statistics.rx_packets, 10);
+        assert_eq!(out[1].statistics.timestamp, ts);
+    }
+
+    #[test]
+    fn parse_skips_malformed_lines() {
+        let out = crate::stats::linux::parse_proc_net_dev(
+            "garbage no colon\n eth9: 1 2 3\n",
+            Duration::default(),
+        );
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn reader_applies_and_removes_interfaces() {
+        let mut reader = Reader::new();
+        let ts = Duration::from_secs(1);
+        reader.apply(&crate::stats::linux::parse_proc_net_dev(
+            TWO_IFACE_FIXTURE,
+            ts,
+        ));
+        reader.apply(&crate::stats::linux::parse_proc_net_dev(
+            TWO_IFACE_FIXTURE,
+            ts + Duration::from_secs(1),
+        ));
+        assert_eq!(reader.interfaces().len(), 2);
+
+        // eth0 disappears from the source: removed next round.
+        reader.apply(&crate::stats::linux::parse_proc_net_dev(
+            "  lo: 123456 789 0 0 0 0 0 0  654321 432 0 0 0 0 0 0\n",
+            ts + Duration::from_secs(2),
+        ));
+        assert_eq!(reader.interfaces().len(), 1);
+        assert_eq!(reader.interfaces()[0].name(), "lo");
     }
 }
