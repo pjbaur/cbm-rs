@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+pub mod addrs;
 pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod macos;
