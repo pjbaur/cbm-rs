@@ -26,7 +26,10 @@ steps.
 * b: switch between bits per second and bytes per second
 * + and -: change the update interval by 100ms (minimum 100ms)
 * s: cycle sort order (name, total, receive)
-* i: toggle hiding idle interfaces (never carried traffic)
+* i: toggle hiding idle interfaces — ones whose lifetime byte counters
+  are zero, i.e. they have never carried traffic since boot. On a
+  machine that has been up for a while this typically hides nothing;
+  it is most useful on systems with genuinely unused interfaces.
 
 ## License
 
